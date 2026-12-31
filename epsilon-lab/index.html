@@ -10,29 +10,68 @@ select,button,input{font:inherit;accent-color:#137363;max-width:100%}
 button,select{border:1px solid #b8ceca;border-radius:9px;padding:8px;background:white;color:inherit}
 button{background:#12574f;color:white;cursor:pointer}
 svg,input[type=range]{width:100%}svg{display:block;margin:10px 0}
-strong{color:#126858}small{display:block}summary{cursor:pointer;font-weight:bold}
+button,select{margin:4px 0}#guess{width:7em}strong{color:#126858}small{display:block}summary{cursor:pointer;font-weight:bold}
 </style>
 <header>ε LAB &nbsp; / &nbsp; REAL ANALYSIS</header>
 <h1>When do the terms stay close?</h1>
 Find the smallest positive N such that |aₙ − L| &lt; ε for every n ≥ N.
 <section>
-<label>Sequence <select id="seq"><option>1/n → 0</option><option>(−1)ⁿ/n → 0</option><option>2 + 1/n → 2</option><option>(−1)ⁿ • test L = 0</option></select></label>
+<label>Sequence <select id="seq"><option>1/n → 0</option><option>(−1)ⁿ/n → 0</option><option>2 + 1/n → 2</option><option>(−1)ⁿ • test L = 0</option><option>One spike at n = 30</option><option>Spikes every 30 terms</option></select></label>
 <p><label for="eps">Tolerance ε = <strong id="val"></strong></label>
 <input type="range" id="eps" min="5" max="100" value="25"></p>
+<p id="rule"></p>
+<label>View terms <select id="window"><option>1–24</option><option>25–48</option><option>49–72</option></select></label>
 <svg id="plot" viewBox="0 0 600 245" role="img" aria-label="First 24 sequence terms with tolerance band"></svg>
 <small>Green dots lie inside the band. Orange crosses lie on or outside its edges.</small>
-<p><label>Your N <input id="guess" type="number" min="1" max="999" placeholder="?"></label> <button id="check">Check</button> <button id="none">No such N</button></p>
+<p><label>Your N <input id="guess" type="number" min="1" max="1000000" placeholder="?"></label> <button id="check">Check</button> <button id="none">No such N</button></p>
 <p id="reply" role="status"></p>
 <details id="proof"><summary>Show the proof</summary><p id="why"></p></details>
 </section>
-Try ε = 0.25 with 1/n. What happens at n = 4 if you replace &lt; with ≤?
+<section>
+<header>GUIDED INVESTIGATION</header>
+<h2>Can a graph fool you?</h2>
+<p>Both sequences start with the same 24 terms. Set ε to 0.25 and predict whether N = 5 works for each one.</p>
+<button id="once">One spike</button> <button id="repeat">Repeating spikes</button>
+<p>Switch the view to terms 25–48, then 49–72. Which sequence has a last term outside the band? How would you prove it?</p>
+<details><summary>Compare the proofs</summary><p>A single spike delays the cutoff to 31. Repeated spikes defeat every candidate N because some multiple of 30 is always at least N. In fact, the subsequence at multiples of 30 equals 1, while the terms immediately after those multiples approach 0.</p></details>
+</section>
 <script>
-function cutoff(k,t){return k===3 ? null : Math.floor(100/t)+1}
-function offset(k,n){return (k===3?1:1/n)*(k%2?(-1)**n:1)}
-function inside(k,n,t){return k!==3 && n*t>100}
+// t is the tolerance in hundredths, from 5 through 100.
+function spike(k,n){
+ return (k===4 && n===30) || (k===5 && n%30===0)
+}
+function offset(k,n){
+ if(k===3) return (-1)**n
+ if(spike(k,n)) return 1
+ return k===1 ? (-1)**n/n : 1/n
+}
+function inside(k,n,t){
+ return k!==3 && !spike(k,n) && n*t>100
+}
+function cutoff(k,t){
+ if(k===3 || k===5) return null
+ if(k===4) return 31 // 1/31 < 0.05, the smallest selectable ε
+ return Math.floor(100/t)+1
+}
+function feedback(k,t,g){
+ const N=cutoff(k,t)
+ if(g===N) return 'Correct! Open the proof to check your reasoning.'
+ if(g===null) return 'Try n = 31. Can you bound the distance for every later term?'
+ if(!Number.isInteger(g)||g<1||g>1000000) return 'Enter an integer from 1 to 1,000,000.'
+ if(k===3) return 'At n = '+g+', the distance is 1. The inequality is strict.'
+ if(k===5 || (k===4 && g<=30)){
+  const witness=k===4?30:30*Math.ceil(g/30)
+  return 'Counterexample at n = '+witness+'. This index is at least your N, but its distance is 1.'
+ }
+ if(g<N) return 'At n = '+g+', the distance 1/'+g+' is still at least ε.'
+ return 'That works. Can you go smaller? Try N − 1.'
+}
 const el=id=>document.getElementById(id)
 function draw(){
  const k=el('seq').selectedIndex,t=Number(el('eps').value),e=t/100,L=k===2?2:0,N=cutoff(k,t)
+ const start=1+24*el('window').selectedIndex
+ el('rule').textContent=k===4?'Test L = 0. The term is 1 at n = 30 and 1/n everywhere else.':k===5?'Test L = 0. The term is 1 at every positive multiple of 30 and 1/n elsewhere.':'Target L = '+L
+ el('plot').setAttribute('aria-label','Terms '+start+' through '+(start+23)+', target '+L+', tolerance '+e+'. Outside or on the boundary: '+(Array.from({length:24},(_,i)=>start+i).filter(n=>!inside(k,n,t)).join(', ')||'none'))
  el('val').textContent=e.toFixed(2)
  el('proof').open=false
  el('reply').textContent=el('guess').value=''
@@ -42,19 +81,30 @@ function draw(){
   s+='<path d="M45 '+y+'h552" stroke="#467878" stroke-dasharray="'+(d?'5 4':'0')+'"/>'
  }
  s+='<text x="1" y="114">L='+L+'</text>'
- for(let n=1;n<=24;n++){
-  const x=34+n*23,y=110-98*offset(k,n)
+ for(let n=start;n<start+24;n++){
+  const x=57+(n-start)*23,y=110-98*offset(k,n)
   s+=inside(k,n,t)?'<circle cx="'+x+'" cy="'+y+'" r="5" fill="#08705b"/>':'<path transform="translate('+x+' '+y+')" d="M-5 -5L5 5M-5 5L5 -5" stroke="#be4c19" stroke-width="3"/>'
-  if(n===1||n%4===0)s+='<text x="'+x+'" y="237" text-anchor="middle">'+n+'</text>'
+  if(n===start||n%4===0)s+='<text x="'+x+'" y="237" text-anchor="middle">'+n+'</text>'
  }
  el('plot').innerHTML=s
- el('why').textContent=N?'The distance from L is 1/n. We need 1/n < '+e+', so n > 100/'+t+'. The smallest integer strictly above that fraction is '+N+'. Since 1/n decreases, every later term also works.':'Every term has distance 1 from zero. No displayed tolerance exceeds 1, so every term fails. The even and odd subsequences also have different limits, 1 and −1.'
- function test(g){
- el('reply').textContent=g===N?'Correct! Open the proof to check your reasoning.':N===null?'Check the distance of any even term from zero.':g===null?'Try n = 21. What happens for larger n?':!Number.isInteger(g)||g<1?'Enter a positive integer.':g<N?'At n = '+g+', the distance 1/'+g+' is still at least ε.':'That works. Can you go smaller? Try N − 1.'
- }
+ el('why').textContent=k===4?'At n = 30 the distance is 1, so every N ≤ 30 fails. For all n ≥ 31, the distance is 1/n ≤ 1/31 < 0.05 ≤ ε. Thus 31 is minimal.':
+ k===5?'For any N choose n = 30⌈N/30⌉. Then n ≥ N and the distance is 1 ≥ ε. The terms at these multiples stay at 1 while those immediately after them approach 0, so there is no limit.':
+ N?'The distance from L is 1/n. We need 1/n < '+e+', so n > 100/'+t+'. The smallest integer strictly above that fraction is '+N+'. Since 1/n decreases, every later term also works.':'Every term has distance 1 from zero. No displayed tolerance exceeds 1, so every term fails. The even and odd subsequences also have different limits, 1 and −1.'
+ function test(g){el('reply').textContent=feedback(k,t,g)}
+ el('guess').oninput=()=>{el('reply').textContent=''}
+ el('guess').onkeydown=event=>{if(event.key==='Enter') el('check').click()}
  el('check').onclick=()=>test(Number(el('guess').value))
  el('none').onclick=()=>test(null)
 }
-el('seq').onchange=el('eps').oninput=draw
+function investigate(k){
+ el('seq').selectedIndex=k
+ el('eps').value=25
+ el('window').selectedIndex=0
+ draw()
+ el('seq').focus()
+}
+el('once').onclick=()=>investigate(4)
+el('repeat').onclick=()=>investigate(5)
+el('window').onchange=el('seq').onchange=el('eps').oninput=draw
 draw()
 </script></html>
